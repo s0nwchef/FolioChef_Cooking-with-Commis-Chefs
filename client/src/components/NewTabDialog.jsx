@@ -1,85 +1,114 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+const inputCls =
+  'bg-canvas border border-line focus:border-accent rounded-ui px-3 h-9 text-[14px] text-fg placeholder:text-fg-subtle outline-none focus:ring-2 focus:ring-accent-soft transition-colors';
+
+const labelCls = 'text-[13px] text-fg-muted';
 
 export default function NewTabDialog({ onConfirm, onCancel }) {
   const [name, setName] = useState('Terminal');
   const [command, setCommand] = useState('');
   const [cwd, setCwd] = useState('');
+  const dialogRef = useRef(null);
   const nameRef = useRef(null);
+  const doneRef = useRef(false);
+
+  const cancelOnce = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    onCancel?.();
+  };
+
+  const dismiss = () => {
+    cancelOnce();
+    dialogRef.current?.close();
+  };
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (nameRef.current) nameRef.current.focus();
-    }, 200);
-    return () => clearTimeout(timer);
+    const d = dialogRef.current;
+    if (!d) return;
+    if (!d.open) d.showModal();
+    nameRef.current?.focus();
+    nameRef.current?.select();
   }, []);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onConfirm(name, command, cwd);
+    doneRef.current = true;
+    onConfirm(name.trim() || 'Terminal', command, cwd);
+  };
+
+  // Fallback light-dismiss for browsers without `closedby` support.
+  const handleDialogClick = (e) => {
+    const d = dialogRef.current;
+    if (!d || e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    if (outside) dismiss();
   };
 
   return (
-    <div
-      onClick={onCancel}
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)' }}
+    <dialog
+      ref={dialogRef}
+      closedby="any"
+      onCancel={cancelOnce}
+      onClose={cancelOnce}
+      onClick={handleDialogClick}
+      className="m-auto w-[min(420px,calc(100vw-2rem))] bg-surface-elevated text-fg border border-line-strong rounded-panel p-0 shadow-xl backdrop:bg-black/60"
+      style={{ animation: 'dialogIn 160ms cubic-bezier(0.22, 1, 0.36, 1)' }}
     >
-      <form
-        onClick={e => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        style={{ animation: 'dialogIn 160ms ease' }}
-        className="bg-surface-container border border-white/10 rounded-card p-8 w-[420px] flex flex-col gap-4 shadow-overlay"
-      >
-        <div className="text-neutral-white font-display text-heading-2 tracking-wide">
-          New Session
-        </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-6">
+        <h2 className="text-[14px] font-semibold text-fg">New session</h2>
 
-        <div className="flex flex-col gap-1">
-          <label className="text-interactive-light text-body-sm uppercase tracking-wider">Name</label>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="new-tab-name" className={labelCls}>Name</label>
           <input
+            id="new-tab-name"
             ref={nameRef}
             value={name}
             onChange={e => setName(e.target.value)}
-            className="bg-transparent border-b border-white/20 text-neutral-white font-sans text-body outline-none px-0 py-2 transition-colors focus:border-spotify-green"
+            className={inputCls}
           />
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label className="text-interactive-light text-body-sm uppercase tracking-wider">Command</label>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="new-tab-command" className={labelCls}>Command</label>
           <input
+            id="new-tab-command"
             value={command}
             onChange={e => setCommand(e.target.value)}
-            className="bg-transparent border-b border-white/20 text-neutral-white font-sans text-body outline-none px-0 py-2 transition-colors focus:border-spotify-green"
-            placeholder="leave empty for default shell"
+            className={inputCls}
+            placeholder="Leave empty for default shell"
           />
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label className="text-interactive-light text-body-sm uppercase tracking-wider">Directory</label>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="new-tab-cwd" className={labelCls}>Directory</label>
           <input
+            id="new-tab-cwd"
             value={cwd}
             onChange={e => setCwd(e.target.value)}
-            className="bg-transparent border-b border-white/20 text-neutral-white font-sans text-body outline-none px-0 py-2 transition-colors focus:border-spotify-green"
-            placeholder="leave empty for home folder"
+            className={inputCls}
+            placeholder="Leave empty for home folder"
           />
         </div>
 
-        <div className="flex justify-end gap-3 mt-2">
+        <div className="flex justify-end gap-2 mt-1">
           <button
             type="button"
-            onClick={onCancel}
-            className="bg-transparent border-none text-interactive-light font-sans text-body cursor-pointer px-4 py-2 rounded-pill transition-colors hover:text-neutral-white"
+            onClick={dismiss}
+            className="text-fg-muted hover:text-fg px-3 h-9 rounded-ui text-[13px] transition-colors"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="bg-spotify-green border-none text-neutral-black font-sans text-body font-bold cursor-pointer px-6 py-2 rounded-pill transition-all hover:bg-spotify-green-dark active:bg-spotify-green-active"
+            className="bg-accent hover:bg-accent-hover text-canvas font-medium px-4 h-9 rounded-ui text-[13px] transition-colors"
           >
             Create
           </button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }

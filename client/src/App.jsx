@@ -7,16 +7,34 @@ import SettingsPanel from './components/SettingsPanel';
 import Footer from './components/Footer';
 import useStore from './store';
 
+const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed';
+
+function readSidebarCollapsed() {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+const topBarButton =
+  'flex items-center justify-center gap-1.5 h-8 px-2 sm:px-2.5 rounded-ui text-body-sm text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors duration-150 shrink-0';
+
 export default function App() {
   const { tabs, activeTabId, setTabs, setActiveTab, addTab, removeTab } = useStore();
   const [showNewTabDialog, setShowNewTabDialog] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [termData, setTermData] = useState({});
 
   useEffect(() => {
     try { localStorage.removeItem('terminal-bg'); } catch { /* ignore */ }
   }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed)); } catch { /* ignore */ }
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     fetch('/api/tabs')
@@ -96,73 +114,89 @@ export default function App() {
         }}
         mobileOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
+        collapsed={sidebarCollapsed}
       />
 
-      <main className="flex flex-col flex-1 h-full bg-surface overflow-hidden min-w-0">
-        <div className={`flex items-center gap-1.5 md:gap-4 px-3 md:px-8 py-2 bg-surface-container/40 border-b border-white/5 shrink-0 ${activeTab ? '' : 'md:hidden'}`}>
+      <main className="flex flex-col flex-1 h-full bg-canvas overflow-hidden min-w-0">
+        <header className="flex items-center gap-1.5 sm:gap-2 h-11 px-2 sm:px-3 bg-surface border-b border-line shrink-0">
           <button
+            type="button"
             onClick={() => setSidebarOpen(true)}
-            aria-label="Open sessions"
-            className="md:hidden flex items-center justify-center w-8 h-8 -ml-1 rounded-subtle text-interactive-light/70 hover:text-spotify-green transition-colors shrink-0"
+            aria-label="Open sidebar"
+            className="md:hidden flex items-center justify-center w-8 h-8 rounded-ui text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors duration-150 shrink-0"
           >
-            <span className="material-symbols-outlined text-xl">menu</span>
+            <span className="material-symbols-outlined text-[20px]">menu</span>
           </button>
-          {activeTab && (
-            <>
-              <button
-                onClick={handleRestartProcess}
-                className="flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 border border-spotify-green/25 text-spotify-green/80 hover:text-spotify-green hover:bg-spotify-green/8 rounded-pill text-body-sm uppercase tracking-wide md:tracking-wider transition-all duration-150 shrink-0"
-              >
-                <span className="material-symbols-outlined text-sm">restart_alt</span>
-                Restart
-              </button>
-              <button
-                onClick={handleClearHistory}
-                className="flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 border border-white/10 text-interactive-light/60 hover:text-spotify-green hover:border-spotify-green/25 hover:bg-spotify-green/5 rounded-pill text-body-sm uppercase tracking-wide md:tracking-wider transition-all duration-150 shrink-0"
-              >
-                <span className="material-symbols-outlined text-sm">delete_sweep</span>
-                Clear
-              </button>
-              <button
-                onClick={() => setShowSettings(v => !v)}
-                className={`flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 border rounded-pill text-body-sm uppercase tracking-wide md:tracking-wider transition-all duration-150 shrink-0 ${
-                  showSettings
-                    ? 'bg-spotify-green/12 border-spotify-green/40 text-spotify-green'
-                    : 'border-white/10 text-interactive-light/60 hover:text-spotify-green hover:border-spotify-green/25 hover:bg-spotify-green/5'
-                }`}
-              >
-                <span className="material-symbols-outlined text-sm">settings</span>
-                Settings
-              </button>
-              <div className="ml-auto hidden md:flex items-center gap-2 text-interactive-light/40 text-body-sm uppercase tracking-wider">
-                <span className="w-1.5 h-1.5 rounded-full bg-spotify-green/60" />
-                {activeTab.name}
-              </div>
-            </>
-          )}
-        </div>
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(v => !v)}
+            aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
+            aria-pressed={!sidebarCollapsed}
+            className="hidden md:flex items-center justify-center w-8 h-8 rounded-ui text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors duration-150 shrink-0"
+          >
+            <span className="material-symbols-outlined text-[20px]">
+              {sidebarCollapsed ? 'menu' : 'menu_open'}
+            </span>
+          </button>
 
-        <div className="flex-1 p-2 md:p-4 overflow-hidden relative">
-          <div className="w-full h-full rounded-card border border-spotify-green/15 overflow-hidden bg-surface shadow-overlay">
-            <div className="h-7 bg-surface-container-low border-b border-white/8 flex items-center px-3 gap-1.5 shrink-0">
-              <div className="w-2.5 h-2.5 rounded-full border border-white/40 bg-surface/40" />
-              <div className="w-2.5 h-2.5 rounded-full border border-white/40 bg-surface/40" />
-              <div className="w-2.5 h-2.5 rounded-full border border-white/40 bg-surface/40" />
-              <span className="ml-3 text-[10px] text-interactive-light/30 tracking-widest uppercase font-mono truncate">
-                {activeTab ? `${activeTab.name} — tty` : '—  no session'}
-              </span>
-            </div>
-            <div className="flex-1 overflow-hidden relative h-[calc(100%-28px)]">
-              {tabs.map(tab => (
-                <TerminalPane key={tab.id} tab={tab} isActive={tab.id === activeTabId} onReady={handleTermReady} />
-              ))}
-              {tabs.length === 0 && (
-                <div className="flex items-center justify-center h-full text-interactive-light/25 font-sans text-body-lg italic">
-                  No sessions. Click + to create one.
-                </div>
-              )}
-            </div>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {activeTab ? (
+              <>
+                <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
+                <span className="truncate text-body-sm text-fg">{activeTab.name}</span>
+              </>
+            ) : (
+              <span className="truncate text-body-sm text-fg-muted">FolioChef</span>
+            )}
           </div>
+
+          {activeTab && (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleRestartProcess}
+                aria-label="Restart session"
+                title="Restart"
+                className={topBarButton}
+              >
+                <span className="material-symbols-outlined text-[18px]">restart_alt</span>
+                <span className="hidden sm:inline">Restart</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleClearHistory}
+                aria-label="Clear terminal history"
+                title="Clear"
+                className={topBarButton}
+              >
+                <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span className="hidden sm:inline">Clear</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettings(v => !v)}
+                aria-label="Terminal settings"
+                title="Settings"
+                aria-pressed={showSettings}
+                className={`${topBarButton} ${showSettings ? 'bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent' : ''}`}
+              >
+                <span className="material-symbols-outlined text-[18px]">settings</span>
+                <span className="hidden sm:inline">Settings</span>
+              </button>
+            </div>
+          )}
+        </header>
+
+        <div className="flex-1 min-h-0 overflow-hidden relative bg-canvas">
+          {tabs.map(tab => (
+            <TerminalPane key={tab.id} tab={tab} isActive={tab.id === activeTabId} onReady={handleTermReady} />
+          ))}
+          {tabs.length === 0 && (
+            <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center">
+              <p className="text-body text-fg-muted">No active sessions</p>
+              <p className="text-body-sm text-fg-subtle">Create a session from the sidebar to start a terminal.</p>
+            </div>
+          )}
         </div>
 
         {activeTab && <MobileKeyBar onSend={activeTermData.sendInput} />}

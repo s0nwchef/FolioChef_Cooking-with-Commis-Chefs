@@ -1,63 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { THEMES, STORAGE_KEY, FONT_OPTIONS, DEFAULT_THEME_NAME, resolveThemeName } from '../themes';
 
 const WS_BASE = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 10000;
 
-const THEMES = {
-  'Spotify Dark': {
-    background: '#121212', foreground: '#FFFFFF', cursor: '#1ED760', cursorAccent: '#121212',
-    black: '#121212', red: '#E61E32', green: '#1ED760', yellow: '#BD5839', blue: '#1078C0',
-    magenta: '#B85860', cyan: '#687A80', white: '#FFFFFF',
-    brightBlack: '#1F1F1F', brightRed: '#E61E32', brightGreen: '#1ED760', brightYellow: '#BD5839',
-    brightBlue: '#1078C0', brightMagenta: '#B85860', brightCyan: '#687A80', brightWhite: '#FFFFFF',
-  },
-  'Expedition 33': {
-    background: '#0A0B14', foreground: '#E8E0D0', cursor: '#C9A96E', cursorAccent: '#0A0B14',
-    black: '#1A1820', red: '#C97B8A', green: '#8BAF7A', yellow: '#C9A96E', blue: '#7A9BBF',
-    magenta: '#B07AAF', cyan: '#7ABFB0', white: '#E8E0D0',
-    brightBlack: '#4A4858', brightRed: '#D4899A', brightGreen: '#9BBF8A', brightYellow: '#D4B97E',
-    brightBlue: '#8AABCF', brightMagenta: '#C08ABF', brightCyan: '#8ACFBF', brightWhite: '#F2EAE0',
-  },
-  Dracula: {
-    background: '#282a36', foreground: '#f8f8f2', cursor: '#ff79c6', cursorAccent: '#282a36',
-    black: '#21222c', red: '#ff5555', green: '#50fa7b', yellow: '#f1fa8c', blue: '#bd93f9',
-    magenta: '#ff79c6', cyan: '#8be9fd', white: '#f8f8f2',
-    brightBlack: '#6272a4', brightRed: '#ff6e6e', brightGreen: '#69ff94', brightYellow: '#ffffa5',
-    brightBlue: '#d6acff', brightMagenta: '#ff92df', brightCyan: '#a4ffff', brightWhite: '#ffffff',
-  },
-  Nord: {
-    background: '#2e3440', foreground: '#d8dee9', cursor: '#88c0d0', cursorAccent: '#2e3440',
-    black: '#3b4252', red: '#bf616a', green: '#a3be8c', yellow: '#ebcb8b', blue: '#81a1c1',
-    magenta: '#b48ead', cyan: '#88c0d0', white: '#e5e9f0',
-    brightBlack: '#4c566a', brightRed: '#bf616a', brightGreen: '#a3be8c', brightYellow: '#ebcb8b',
-    brightBlue: '#81a1c1', brightMagenta: '#b48ead', brightCyan: '#8fbcbb', brightWhite: '#eceff4',
-  },
-  'Solarized Dark': {
-    background: '#002b36', foreground: '#839496', cursor: '#268bd2', cursorAccent: '#002b36',
-    black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2',
-    magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
-    brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83',
-    brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
-  },
-};
-
 function loadSettings() {
-  try { const r = localStorage.getItem('terminal-settings'); return r ? JSON.parse(r) : null; } catch { return null; }
+  try { const r = localStorage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : null; } catch { return null; }
 }
 
-function getThemeBackground() {
-  const saved = loadSettings();
-  const themeName = saved?.theme && THEMES[saved.theme] ? saved.theme : 'Spotify Dark';
+function getThemeBackground(saved) {
+  const themeName = saved?.theme === 'Custom' ? DEFAULT_THEME_NAME : resolveThemeName(saved?.theme);
   if (saved?.theme === 'Custom' && saved?.customBg) return saved.customBg;
   return THEMES[themeName].background;
 }
 
 function buildOptions() {
   const saved = loadSettings();
-  const themeName = saved?.theme && THEMES[saved.theme] ? saved.theme : 'Spotify Dark';
+  const themeName = saved?.theme === 'Custom' ? DEFAULT_THEME_NAME : resolveThemeName(saved?.theme);
   return {
     scrollback: 10000,
     scrollOnUserInput: true,
@@ -66,10 +28,10 @@ function buildOptions() {
     cursorBlink: true,
     cursorStyle: 'underline',
     fontSize: saved?.fontSize ?? 14,
-    fontFamily: saved?.fontFamily ?? 'JetBrains Mono, Fira Code, Courier Prime, monospace',
+    fontFamily: saved?.fontFamily ?? FONT_OPTIONS[0],
     letterSpacing: 0,
     lineHeight: 1.6,
-    theme: { ...THEMES[themeName], background: getThemeBackground() },
+    theme: { ...THEMES[themeName], background: getThemeBackground(saved) },
     cols: 80,
     rows: 24,
   };
@@ -307,15 +269,15 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     >
       <div ref={containerRef} className="w-full h-full overflow-hidden" />
       {connState === 'reconnecting' && (
-        <div className="absolute top-2 right-3 z-10 flex items-center gap-1.5 px-2 py-0.5 rounded-pill bg-surface-container/90 border border-white/10 text-caption uppercase tracking-wider text-interactive-light/80 pointer-events-none">
-          <span className="w-1.5 h-1.5 rounded-full bg-accent-orange animate-pulse" />
+        <div className="absolute top-2 right-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-ui bg-surface-elevated/95 border border-line text-[12px] text-fg-muted pointer-events-none">
+          <span className="w-1.5 h-1.5 rounded-full bg-danger animate-pulse" />
           Reconnecting…
         </div>
       )}
       {contextMenu && (
         <div
           role="menu"
-          className="fixed z-50 w-44 overflow-hidden rounded-card border border-white/10 bg-[#181818] py-1 text-body-sm text-interactive-light shadow-overlay"
+          className="fixed z-50 w-44 overflow-hidden rounded-panel border border-line-strong bg-surface-elevated py-1 text-[13px] text-fg shadow-xl"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.preventDefault()}
@@ -323,7 +285,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
           <button
             type="button"
             role="menuitem"
-            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            className="block w-full px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
             onClick={() => {
               const term = termRef.current;
               const selection = term?.getSelection();
@@ -337,7 +299,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
           <button
             type="button"
             role="menuitem"
-            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            className="block w-full px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
             onClick={() => {
               if (navigator.clipboard?.readText) {
                 navigator.clipboard.readText()
@@ -353,7 +315,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
           <button
             type="button"
             role="menuitem"
-            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            className="block w-full px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
             onClick={() => {
               termRef.current?.selectAll();
               setContextMenu(null);
@@ -365,7 +327,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
           <button
             type="button"
             role="menuitem"
-            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            className="block w-full px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
             onClick={() => {
               termRef.current?.clear();
               setContextMenu(null);

@@ -1,11 +1,9 @@
 export default function Footer({ tabsCount = 0 }) {
   return (
-    <footer className="flex items-center justify-between px-8 py-2 bg-surface-container-low/40 border-t border-white/5 shrink-0">
-      <span className="text-interactive-light/25 text-body-sm tracking-wider">
-        Web Terminal Manager
-      </span>
-      <span className="text-interactive-light/20 text-body-sm">
-        {tabsCount} session{tabsCount !== 1 ? 's' : ''}
+    <footer className="hidden md:flex items-center justify-between h-7 px-4 bg-surface border-t border-line text-[12px] text-fg-subtle shrink-0">
+      <span>FolioChef</span>
+      <span className="tabular-nums">
+        {tabsCount} active session{tabsCount === 1 ? '' : 's'}
       </span>
     </footer>
   );

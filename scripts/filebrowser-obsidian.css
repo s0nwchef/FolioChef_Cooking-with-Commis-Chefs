@@ -1,0 +1,523 @@
+/*
+ * FolioChef Obsidian + Steel Blue skin for FileBrowser v2.63.23
+ *
+ * S21 install:
+ *   1. Stop FileBrowser briefly to avoid a BoltDB lock.
+ *   2. Copy this file to /root/.config/filebrowser/branding/custom.css.
+ *   3. Start FileBrowser with --branding.files /root/.config/filebrowser/branding.
+ */
+
+:root,
+html,
+body,
+#app {
+  color-scheme: dark;
+  --obs-canvas: #0C0D10;
+  --obs-surface: #111318;
+  --obs-elevated: #171A21;
+  --obs-hover: #1E222B;
+  --obs-line: rgba(255, 255, 255, 0.08);
+  --obs-line-strong: rgba(255, 255, 255, 0.14);
+  --obs-fg: #ECEEF2;
+  --obs-fg-muted: #9AA3B2;
+  --obs-accent: #7AA2F7;
+  --obs-accent-soft: rgba(122, 162, 247, 0.14);
+  --obs-danger: #F7768E;
+
+  --background: var(--obs-canvas);
+  --background2: var(--obs-surface);
+  --surfacePrimary: var(--obs-surface);
+  --surfaceSecondary: var(--obs-elevated);
+  --surfaceHover: var(--obs-hover);
+  --iconPrimary: var(--obs-fg);
+  --iconSecondary: var(--obs-fg-muted);
+  --textPrimary: var(--obs-fg);
+  --textSecondary: var(--obs-fg-muted);
+  --borderPrimary: var(--obs-line);
+  --borderSecondary: var(--obs-line-strong);
+  --divider: var(--obs-line);
+  --dividerColor: var(--obs-line);
+  --accent: var(--obs-accent);
+  --accent2: var(--obs-accent);
+  --blue: var(--obs-accent);
+  --red: var(--obs-danger);
+  --radius: 6px;
+  --radius-strong: 8px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app,
+main {
+  min-width: 0;
+  min-height: 100%;
+  background: var(--obs-canvas);
+  color: var(--obs-fg);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body,
+button,
+input,
+select,
+textarea {
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a,
+a:visited {
+  color: var(--obs-accent);
+}
+
+header,
+#header,
+.header {
+  background: rgba(17, 19, 24, 0.96);
+  color: var(--obs-fg);
+  border-bottom: 1px solid var(--obs-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+nav,
+#sidebar,
+.sidebar,
+aside,
+.drawer {
+  background: var(--obs-surface);
+  color: var(--obs-fg);
+  border-right: 1px solid var(--obs-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+nav a,
+nav button,
+#sidebar a,
+#sidebar button,
+.sidebar a,
+.sidebar button,
+aside a,
+aside button {
+  color: var(--obs-fg-muted);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+nav a:hover,
+nav button:hover,
+#sidebar a:hover,
+#sidebar button:hover,
+.sidebar a:hover,
+.sidebar button:hover,
+aside a:hover,
+aside button:hover,
+nav [aria-current="page"],
+#sidebar [aria-current="page"],
+.sidebar [aria-current="page"] {
+  color: var(--obs-fg);
+  background: var(--obs-hover);
+  border-color: var(--obs-line);
+}
+
+#listing,
+.listing {
+  background: var(--obs-canvas);
+  color: var(--obs-fg);
+}
+
+.item,
+.listing-item,
+.file {
+  min-width: 0;
+  color: var(--obs-fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.item:hover,
+.listing-item:hover,
+.file:hover {
+  background: var(--obs-hover);
+  border-color: var(--obs-line);
+}
+
+.item[aria-selected="true"],
+.item.selected,
+.listing-item.selected,
+.file.selected {
+  background: var(--obs-accent-soft);
+  border-color: rgba(122, 162, 247, 0.38);
+  color: var(--obs-fg);
+}
+
+.item i,
+.item .material-icons,
+.listing-item i,
+.listing-item .material-icons,
+.file i,
+.file .material-icons {
+  color: var(--obs-fg-muted);
+}
+
+.item[aria-selected="true"] i,
+.item[aria-selected="true"] .material-icons,
+.listing-item.selected i,
+.listing-item.selected .material-icons,
+.file.selected i,
+.file.selected .material-icons {
+  color: var(--obs-accent);
+}
+
+.card,
+.box,
+.panel {
+  background: var(--obs-surface);
+  color: var(--obs-fg);
+  border: 1px solid var(--obs-line);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.floating,
+.overlay,
+.modal,
+.prompt,
+.dialog,
+[role="dialog"],
+.card.floating {
+  background: var(--obs-elevated);
+  color: var(--obs-fg);
+  border: 1px solid var(--obs-line-strong);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.overlay,
+.modal,
+.prompt,
+.dialog {
+  backdrop-filter: blur(8px);
+}
+
+.action,
+.button,
+button,
+input[type="button"],
+input[type="submit"] {
+  min-height: 32px;
+  color: var(--obs-fg);
+  background: var(--obs-elevated);
+  border: 1px solid var(--obs-line);
+  border-radius: 6px;
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.action:hover,
+.button:hover,
+button:hover,
+input[type="button"]:hover,
+input[type="submit"]:hover {
+  background: var(--obs-hover);
+  border-color: var(--obs-line-strong);
+}
+
+.button.primary,
+.action.primary,
+button.primary,
+.button[aria-current="true"] {
+  color: #0C0D10;
+  background: var(--obs-accent);
+  border-color: var(--obs-accent);
+}
+
+.button.primary:hover,
+.action.primary:hover,
+button.primary:hover {
+  background: #8FB1FA;
+  border-color: #8FB1FA;
+}
+
+.button.danger,
+.action.danger,
+button.danger,
+.button.delete,
+.action.delete,
+button.delete {
+  color: var(--obs-danger);
+  background: rgba(247, 118, 142, 0.08);
+  border-color: rgba(247, 118, 142, 0.34);
+}
+
+button:focus,
+.button:focus,
+.action:focus,
+input:focus,
+select:focus,
+textarea:focus,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--obs-accent);
+  outline-offset: 2px;
+  border-color: var(--obs-accent);
+}
+
+input,
+select,
+textarea {
+  min-height: 32px;
+  color: var(--obs-fg);
+  background: var(--obs-canvas);
+  border: 1px solid var(--obs-line-strong);
+  border-radius: 6px;
+  box-shadow: none;
+  caret-color: var(--obs-accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--obs-fg-muted);
+  opacity: 1;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+select option {
+  color: var(--obs-fg);
+  background: var(--obs-elevated);
+}
+
+#search,
+.search,
+.search input,
+input[type="search"] {
+  color: var(--obs-fg);
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-line);
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.breadcrumbs,
+#breadcrumbs,
+.breadcrumb,
+.breadcrumbs a {
+  color: var(--obs-fg-muted);
+}
+
+.breadcrumbs a:hover,
+.breadcrumb a:hover {
+  color: var(--obs-accent);
+}
+
+#editor-container,
+.editor,
+.CodeMirror,
+.cm-editor {
+  background: var(--obs-canvas);
+  color: var(--obs-fg);
+  border: 1px solid var(--obs-line);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.CodeMirror-gutters,
+.cm-gutters {
+  background: var(--obs-surface);
+  color: var(--obs-fg-muted);
+  border-right: 1px solid var(--obs-line);
+}
+
+#previewer,
+.preview,
+.markdown {
+  background: var(--obs-canvas);
+  color: var(--obs-fg);
+  border-radius: 8px;
+}
+
+#previewer a,
+.preview a,
+.markdown a {
+  color: var(--obs-accent);
+}
+
+#previewer code,
+.preview code,
+.markdown code,
+#editor-container code,
+.editor code {
+  color: var(--obs-fg);
+  background: var(--obs-elevated);
+  border: 1px solid var(--obs-line);
+  border-radius: 6px;
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+#context-menu,
+.context-menu,
+.menu,
+[role="menu"],
+.dropdown,
+.dropdown-menu {
+  min-width: 180px;
+  background: var(--obs-elevated);
+  color: var(--obs-fg);
+  border: 1px solid var(--obs-line-strong);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+#context-menu a,
+#context-menu button,
+.context-menu a,
+.context-menu button,
+.menu a,
+.menu button,
+[role="menu"] [role="menuitem"],
+.dropdown a,
+.dropdown button {
+  color: var(--obs-fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+#context-menu a:hover,
+#context-menu button:hover,
+.context-menu a:hover,
+.context-menu button:hover,
+.menu a:hover,
+.menu button:hover,
+[role="menu"] [role="menuitem"]:hover,
+.dropdown a:hover,
+.dropdown button:hover {
+  color: var(--obs-fg);
+  background: var(--obs-hover);
+  border-color: var(--obs-line);
+}
+
+.material-icons,
+.material-icons-outlined,
+.mdi,
+.icon {
+  color: var(--obs-fg-muted);
+  text-shadow: none;
+}
+
+button .material-icons,
+a .material-icons,
+.action .material-icons,
+.item .material-icons,
+.listing-item .material-icons {
+  color: inherit;
+}
+
+hr,
+.divider,
+.separator {
+  border: 0;
+  border-top: 1px solid var(--obs-line);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--obs-hover) var(--obs-canvas);
+}
+
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--obs-canvas);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--obs-hover);
+    border: 2px solid var(--obs-canvas);
+    border-radius: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: #2A303B;
+  }
+}
+
+@media (max-width: 736px) {
+  html,
+  body,
+  #app,
+  main,
+  #listing,
+  .listing {
+    width: 100%;
+  }
+
+  nav,
+  #sidebar,
+  .sidebar,
+  aside,
+  .drawer {
+    max-width: 85vw;
+  }
+
+  header,
+  #header,
+  .header {
+    min-height: 44px;
+  }
+
+  .item,
+  .listing-item,
+  .file {
+    min-height: 44px;
+  }
+
+  .action,
+  .button,
+  button,
+  input,
+  select,
+  textarea {
+    min-height: 36px;
+  }
+
+  .card,
+  .floating,
+  .overlay,
+  .modal,
+  .prompt,
+  .dialog,
+  [role="dialog"] {
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms;
+  }
+}

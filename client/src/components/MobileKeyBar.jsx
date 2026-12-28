@@ -14,7 +14,8 @@ const KEYS = [
 ];
 
 function ctrlByte(letter) {
-  return String.fromCharCode(letter.toUpperCase().charCodeAt(0) & 0x1f);
+  // ASCII & 0x1f maps both 'a' and 'A' to 0x01; no case fold needed.
+  return String.fromCharCode(letter.charCodeAt(0) & 0x1f);
 }
 
 export default function MobileKeyBar({ onSend }) {
@@ -51,7 +52,7 @@ export default function MobileKeyBar({ onSend }) {
   };
 
   return (
-    <div className="md:hidden flex items-center gap-1 px-2 py-1.5 bg-surface-container/60 border-t border-white/10 shrink-0 overflow-x-auto select-none">
+    <div className="md:hidden flex items-center gap-1 px-2 py-1.5 bg-surface border-t border-line shrink-0 overflow-x-auto select-none">
       {KEYS.map(key => {
         const active = key.modifier && ctrlOn;
         return (
@@ -61,10 +62,10 @@ export default function MobileKeyBar({ onSend }) {
             aria-pressed={key.modifier ? ctrlOn : undefined}
             onMouseDown={e => e.preventDefault()}
             onClick={() => handleKey(key)}
-            className={`flex-1 h-9 px-1 rounded-subtle border font-mono text-caption whitespace-nowrap touch-manipulation transition-colors duration-150 active:bg-spotify-green/20 active:text-spotify-green ${
+            className={`flex-1 h-9 px-1 rounded-ui border font-mono text-[12px] whitespace-nowrap touch-manipulation transition-colors active:bg-accent-soft ${
               active
-                ? 'bg-spotify-green/20 border-spotify-green/50 text-spotify-green'
-                : 'bg-surface-container border-white/10 text-interactive-light hover:text-neutral-white'
+                ? 'bg-accent-soft border-accent/50 text-accent'
+                : 'bg-surface-elevated border-line text-fg-muted hover:text-fg'
             }`}
           >
             {key.label}
