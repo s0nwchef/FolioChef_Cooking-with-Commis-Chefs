@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 
 const WS_BASE = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
+const RECONNECT_BASE_MS = 1000;
+const RECONNECT_MAX_MS = 10000;
 
 const THEMES = {
   'Spotify Dark': {
@@ -75,6 +77,14 @@ export default function TerminalPane({ tab, isActive, onReady }) {
   const termRef = useRef(null);
   const fitAddonRef = useRef(null);
   const readyCalled = useRef(false);
+  const [connState, setConnState] = useState('connecting');
+
+  const sendInput = useCallback((data) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'input', data }));
+    }
+  }, []);
 
   useEffect(() => {
     if (!tab || !containerRef.current) return;
@@ -90,31 +100,79 @@ export default function TerminalPane({ tab, isActive, onReady }) {
 
     if (onReady && !readyCalled.current) {
       readyCalled.current = true;
-      onReady(tab.id, term, fitAddon);
+      onReady(tab.id, term, fitAddon, sendInput);
     }
+
+    let disposed = false;
+    let reconnectTimer = null;
+    let attempt = 0;
 
     fetch(`/api/history/${tab.id}`)
       .then(r => r.json())
       .then(history => {
-        if (Array.isArray(history)) history.forEach(chunk => term.write(chunk));
+        if (!disposed && Array.isArray(history)) history.forEach(chunk => term.write(chunk));
       })
       .catch(() => {});
 
-    const { cols, rows } = term;
-    const url = `${WS_BASE}?tabId=${tab.id}&cols=${cols}&rows=${rows}&command=${encodeURIComponent(tab.command || '')}&cwd=${encodeURIComponent(tab.cwd || '')}`;
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
-
-    ws.onmessage = (e) => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.type === 'output') term.write(msg.data);
-        if (msg.type === 'exit') term.write('\r\n\x1b[33m[Process exited]\x1b[0m\r\n');
-      } catch { /* ignore parse errors */ }
+    const buildUrl = () => {
+      const { cols, rows } = term;
+      return `${WS_BASE}?tabId=${tab.id}&cols=${cols}&rows=${rows}&command=${encodeURIComponent(tab.command || '')}&cwd=${encodeURIComponent(tab.cwd || '')}`;
     };
 
+    function scheduleReconnect() {
+      if (disposed) return;
+      const delay = Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
+      attempt += 1;
+      setConnState('reconnecting');
+      reconnectTimer = setTimeout(connect, delay);
+    }
+
+    function connect() {
+      if (disposed) return;
+      const ws = new WebSocket(buildUrl());
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (disposed) {
+          ws.close();
+          return;
+        }
+        attempt = 0;
+        setConnState('connected');
+        const { cols, rows } = term;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'resize', cols, rows }));
+        }
+      };
+
+      ws.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.type === 'output') term.write(msg.data);
+          if (msg.type === 'exit') term.write('\r\n\x1b[33m[Process exited]\x1b[0m\r\n');
+          if (msg.type === 'restarted') {
+            term.write('\r\n\x1b[32m[Session restarted]\x1b[0m\r\n');
+            term.focus();
+          }
+        } catch { /* ignore parse errors */ }
+      };
+
+      ws.onerror = () => {
+        try { ws.close(); } catch { /* ignore */ }
+      };
+
+      ws.onclose = () => {
+        if (wsRef.current === ws) wsRef.current = null;
+        if (disposed) return;
+        scheduleReconnect();
+      };
+    }
+
+    connect();
+
     term.onData(data => {
-      if (ws.readyState === WebSocket.OPEN) {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'input', data }));
       }
     });
@@ -123,7 +181,8 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       try {
         fitAddon.fit();
         const { cols, rows } = term;
-        if (ws.readyState === WebSocket.OPEN) {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'resize', cols, rows }));
         }
       } catch { /* ignore resize errors */ }
@@ -132,22 +191,31 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     resizeObserver.observe(containerRef.current);
 
     return () => {
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       resizeObserver.disconnect();
-      ws.close();
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
       term.dispose();
       termRef.current = null;
       fitAddonRef.current = null;
     };
-  }, [tab?.id]);
+  }, [tab?.id, onReady, sendInput]);
 
   return (
     <div
-      ref={containerRef}
-      style={{
-        display: isActive ? 'block' : 'none',
-        width: '100%',
-        height: '100%',
-      }}
-    />
+      className="relative w-full h-full"
+      style={{ display: isActive ? 'block' : 'none' }}
+    >
+      <div ref={containerRef} className="w-full h-full" />
+      {connState === 'reconnecting' && (
+        <div className="absolute top-2 right-3 z-10 flex items-center gap-1.5 px-2 py-0.5 rounded-pill bg-surface-container/90 border border-white/10 text-caption uppercase tracking-wider text-interactive-light/80 pointer-events-none">
+          <span className="w-1.5 h-1.5 rounded-full bg-accent-orange animate-pulse" />
+          Reconnecting…
+        </div>
+      )}
+    </div>
   );
 }

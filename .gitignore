@@ -8,3 +8,5 @@ GUIDE.md
 PLAN.md
 stderr-test.txt
 stdout-test.txt
+server-rs/target/
+.orca-flow/

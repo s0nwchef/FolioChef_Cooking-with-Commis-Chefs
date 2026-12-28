@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import useStore from '../store';
 
-export default function Sidebar({ tabs, activeTabId, onSelectTab, onCloseTab, onNewTab }) {
+export default function Sidebar({
+  tabs,
+  activeTabId,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
+  mobileOpen = false,
+  onCloseMobile,
+}) {
   const { renameTab } = useStore();
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
@@ -21,13 +29,24 @@ export default function Sidebar({ tabs, activeTabId, onSelectTab, onCloseTab, on
     setEditingId(null);
   };
 
-  return (
-    <aside className="hidden md:flex flex-col w-[331px] bg-surface border-r border-white/10 shrink-0 relative z-10">
-      <div className="px-6 pt-6 pb-4 border-b border-white/10">
-        <h1 className="text-neutral-white font-display text-heading-2 tracking-wide">Sessions</h1>
-        <p className="text-interactive-light text-body-sm mt-1">
-          {tabs.length} active
-        </p>
+  const renderContent = (isMobile) => (
+    <>
+      <div className="px-6 pt-6 pb-4 border-b border-white/10 flex items-start justify-between">
+        <div>
+          <h1 className="text-neutral-white font-display text-heading-2 tracking-wide">Sessions</h1>
+          <p className="text-interactive-light text-body-sm mt-1">
+            {tabs.length} active
+          </p>
+        </div>
+        {isMobile && (
+          <button
+            onClick={onCloseMobile}
+            aria-label="Close sessions"
+            className="flex items-center justify-center w-8 h-8 rounded-subtle text-interactive-light hover:text-neutral-white transition-colors"
+          >
+            <span className="material-symbols-outlined text-lg">close</span>
+          </button>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
@@ -74,7 +93,7 @@ export default function Sidebar({ tabs, activeTabId, onSelectTab, onCloseTab, on
 
               <span
                 onClick={e => { e.stopPropagation(); onCloseTab(tab.id); }}
-                className="opacity-0 group-hover:opacity-50 hover:opacity-100 transition-opacity text-xs cursor-pointer shrink-0"
+                className="opacity-60 md:opacity-0 md:group-hover:opacity-50 hover:opacity-100 transition-opacity text-xs cursor-pointer shrink-0 p-1"
               >✕</span>
             </div>
           );
@@ -90,6 +109,29 @@ export default function Sidebar({ tabs, activeTabId, onSelectTab, onCloseTab, on
           New Session
         </button>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      <aside className="hidden md:flex flex-col w-[331px] bg-surface border-r border-white/10 shrink-0 relative z-10">
+        {renderContent(false)}
+      </aside>
+
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Sessions">
+          <div
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={onCloseMobile}
+          />
+          <aside
+            className="absolute inset-y-0 left-0 flex flex-col w-[280px] max-w-[85vw] bg-surface border-r border-white/10 shadow-overlay"
+            style={{ animation: 'drawerIn 180ms ease-out' }}
+          >
+            {renderContent(true)}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

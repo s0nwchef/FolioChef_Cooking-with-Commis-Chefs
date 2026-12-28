@@ -44,7 +44,7 @@ The **Head Chef** (you) commands the pass. The **Commis Chefs** (your AI assista
 
 ## Download
 
-Download the latest portable `.exe` from the [Releases](https://github.com/anomalyco/cli-for-web-view/releases) page.
+Download the latest portable `.exe` from the [Releases](https://github.com/s0nwchef/FolioChef_Cooking-with-Commis-Chefs/releases) page.
 
 No installation required — just double-click `FolioChef.exe` to launch.
 
@@ -52,22 +52,72 @@ No installation required — just double-click `FolioChef.exe` to launch.
 
 ## Running the App
 
-### Option 1 — Desktop App (Electron)
+## Running with Rust Backend (`server-rs` — Recommended for VPS / Samsung S21 ARM64 via Tailscale)
+
+The Rust backend serves the built React PWA and provides the terminal API and WebSocket session server.
+
+### Windows development
+
+```powershell
+npm --prefix client run build
+cargo run --manifest-path server-rs/Cargo.toml
+```
+
+Open `http://127.0.0.1:3001` in your browser. The server supports these environment variables:
+
+| Variable | Purpose |
+|----------|---------|
+| `FOLIOCHEF_HOST` | Bind address (default `127.0.0.1`) |
+| `PORT` | HTTP port (default `3001`) |
+| `FOLIOCHEF_DATA` | Persistent data directory (default `./data`) |
+| `FOLIOCHEF_DIST` | Built React/PWA directory (default `./client/dist`) |
+| `FOLIOCHEF_TOKEN` | Optional bearer token for API and WebSocket authentication |
+
+PowerShell example:
+
+```powershell
+$env:FOLIOCHEF_HOST = "127.0.0.1"
+$env:PORT = "3001"
+$env:FOLIOCHEF_TOKEN = "replace-with-a-private-token"
+cargo run --manifest-path server-rs/Cargo.toml
+```
+
+### Termux / Linux ARM64 (Samsung S21)
+
+From the repository root on Termux or Linux ARM64, install Rust and Node.js, build the PWA, then run:
+
+```sh
+npm --prefix client run build
+./scripts/run-s21.sh
+```
+
+Set `FOLIOCHEF_HOST` to the Samsung S21 Tailscale IP when remote devices need direct access:
+
+```sh
+FOLIOCHEF_HOST="<s21-tailscale-ip>" \
+PORT="3001" \
+FOLIOCHEF_TOKEN="<optional-private-token>" \
+./scripts/run-s21.sh
+```
+
+The script builds `server-rs/target/release/foliochef-server` if it is missing, then starts the server. On your phone, open the Tailscale address in your browser (for example `http://<s21-tailscale-ip>:3001`) and use the browser menu to **Add to Home Screen** or install it as a PWA.
+
+### Option 1 — Desktop App (Electron) — legacy/optional
 
 > Recommended. Single portable `.exe`, no Node.js required.
 
-1. Download `FolioChef-x.x.x-portable.exe` from [Releases](https://github.com/anomalyco/cli-for-web-view/releases).
+1. Download `FolioChef-x.x.x-portable.exe` from [Releases](https://github.com/s0nwchef/FolioChef_Cooking-with-Commis-Chefs/releases).
 2. Double-click to run. The app starts a local server and opens in its own window.
 3. Done.
 
-### Option 2 — Web Browser (Development)
+### Option 2 — Web Browser (Development) — legacy/optional Node backend
 
 > Requires Node.js >= 18.
 
 ```bash
 # Clone the repo
-git clone https://github.com/anomalyco/cli-for-web-view.git
-cd cli-for-web-view
+git clone https://github.com/s0nwchef/FolioChef_Cooking-with-Commis-Chefs.git
+cd FolioChef_Cooking-with-Commis-Chefs
 
 # Install dependencies
 npm install
@@ -79,7 +129,7 @@ npm run dev
 
 Open `http://localhost:5173` in your browser.
 
-### Option 3 — Production Build (Self-hosted)
+### Option 3 — Production Build (Self-hosted) — legacy/optional Node backend
 
 > Requires Node.js >= 18.
 

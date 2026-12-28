@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import TerminalPane from './components/Terminal';
+import MobileKeyBar from './components/MobileKeyBar';
 import NewTabDialog from './components/NewTabDialog';
 import SettingsPanel from './components/SettingsPanel';
 import Footer from './components/Footer';
@@ -10,6 +11,7 @@ export default function App() {
   const { tabs, activeTabId, setTabs, setActiveTab, addTab, removeTab } = useStore();
   const [showNewTabDialog, setShowNewTabDialog] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [termData, setTermData] = useState({});
 
   useEffect(() => {
@@ -26,8 +28,8 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const handleTermReady = useCallback((id, term, fitAddon) => {
-    setTermData(prev => ({ ...prev, [id]: { term, fitAddon } }));
+  const handleTermReady = useCallback((id, term, fitAddon, sendInput) => {
+    setTermData(prev => ({ ...prev, [id]: { term, fitAddon, sendInput } }));
   }, []);
 
   const handleNewTab = (name, command, cwd) => {
@@ -62,64 +64,91 @@ export default function App() {
 
   const handleClearHistory = async () => {
     if (!activeTabId) return;
-    await fetch(`/api/history/${activeTabId}`, { method: 'DELETE' });
+    try {
+      await fetch(`/api/history/${activeTabId}`, { method: 'DELETE' });
+    } finally {
+      const term = termData[activeTabId]?.term;
+      if (term) {
+        term.clear();
+        term.focus();
+      }
+    }
+  };
+
+  const handleSelectTab = (id) => {
+    setActiveTab(id);
+    setSidebarOpen(false);
   };
 
   const activeTab = tabs.find(t => t.id === activeTabId);
-  const activeTermData = termData[activeTabId] || { term: null, fitAddon: null };
+  const activeTermData = termData[activeTabId] || { term: null, fitAddon: null, sendInput: null };
 
   return (
     <>
       <Sidebar
         tabs={tabs}
         activeTabId={activeTabId}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onCloseTab={handleCloseTab}
-        onNewTab={() => setShowNewTabDialog(true)}
+        onNewTab={() => {
+          setSidebarOpen(false);
+          setShowNewTabDialog(true);
+        }}
+        mobileOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
       />
 
-      <main className="flex flex-col flex-1 h-full bg-surface overflow-hidden">
-        {activeTab && (
-          <div className="flex items-center gap-4 px-8 py-2 bg-surface-container/40 border-b border-white/5 shrink-0">
-            <button
-              onClick={handleRestartProcess}
-              className="flex items-center gap-1.5 px-3 py-1.5 border border-spotify-green/25 text-spotify-green/80 hover:text-spotify-green hover:bg-spotify-green/8 rounded-pill text-body-sm uppercase tracking-wider transition-all duration-150"
-            >
-              <span className="material-symbols-outlined text-sm">restart_alt</span>
-              Restart
-            </button>
-            <button
-              onClick={handleClearHistory}
-              className="flex items-center gap-1.5 px-3 py-1.5 border border-white/10 text-interactive-light/60 hover:text-spotify-green hover:border-spotify-green/25 hover:bg-spotify-green/5 rounded-pill text-body-sm uppercase tracking-wider transition-all duration-150"
-            >
-              <span className="material-symbols-outlined text-sm">delete_sweep</span>
-              Clear
-            </button>
-            <button
-              onClick={() => setShowSettings(v => !v)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-pill text-body-sm uppercase tracking-wider transition-all duration-150 ${
-                showSettings
-                  ? 'bg-spotify-green/12 border-spotify-green/40 text-spotify-green'
-                  : 'border-white/10 text-interactive-light/60 hover:text-spotify-green hover:border-spotify-green/25 hover:bg-spotify-green/5'
-              }`}
-            >
-              <span className="material-symbols-outlined text-sm">settings</span>
-              Settings
-            </button>
-            <div className="ml-auto flex items-center gap-2 text-interactive-light/40 text-body-sm uppercase tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-spotify-green/60" />
-              {activeTab.name}
-            </div>
-          </div>
-        )}
+      <main className="flex flex-col flex-1 h-full bg-surface overflow-hidden min-w-0">
+        <div className={`flex items-center gap-1.5 md:gap-4 px-3 md:px-8 py-2 bg-surface-container/40 border-b border-white/5 shrink-0 ${activeTab ? '' : 'md:hidden'}`}>
+          <button
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open sessions"
+            className="md:hidden flex items-center justify-center w-8 h-8 -ml-1 rounded-subtle text-interactive-light/70 hover:text-spotify-green transition-colors shrink-0"
+          >
+            <span className="material-symbols-outlined text-xl">menu</span>
+          </button>
+          {activeTab && (
+            <>
+              <button
+                onClick={handleRestartProcess}
+                className="flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 border border-spotify-green/25 text-spotify-green/80 hover:text-spotify-green hover:bg-spotify-green/8 rounded-pill text-body-sm uppercase tracking-wide md:tracking-wider transition-all duration-150 shrink-0"
+              >
+                <span className="material-symbols-outlined text-sm">restart_alt</span>
+                Restart
+              </button>
+              <button
+                onClick={handleClearHistory}
+                className="flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 border border-white/10 text-interactive-light/60 hover:text-spotify-green hover:border-spotify-green/25 hover:bg-spotify-green/5 rounded-pill text-body-sm uppercase tracking-wide md:tracking-wider transition-all duration-150 shrink-0"
+              >
+                <span className="material-symbols-outlined text-sm">delete_sweep</span>
+                Clear
+              </button>
+              <button
+                onClick={() => setShowSettings(v => !v)}
+                className={`flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 border rounded-pill text-body-sm uppercase tracking-wide md:tracking-wider transition-all duration-150 shrink-0 ${
+                  showSettings
+                    ? 'bg-spotify-green/12 border-spotify-green/40 text-spotify-green'
+                    : 'border-white/10 text-interactive-light/60 hover:text-spotify-green hover:border-spotify-green/25 hover:bg-spotify-green/5'
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">settings</span>
+                Settings
+              </button>
+              <div className="ml-auto hidden md:flex items-center gap-2 text-interactive-light/40 text-body-sm uppercase tracking-wider">
+                <span className="w-1.5 h-1.5 rounded-full bg-spotify-green/60" />
+                {activeTab.name}
+              </div>
+            </>
+          )}
+        </div>
 
-        <div className="flex-1 p-4 overflow-hidden relative">
+        <div className="flex-1 p-2 md:p-4 overflow-hidden relative">
           <div className="w-full h-full rounded-card border border-spotify-green/15 overflow-hidden bg-surface shadow-overlay">
             <div className="h-7 bg-surface-container-low border-b border-white/8 flex items-center px-3 gap-1.5 shrink-0">
               <div className="w-2.5 h-2.5 rounded-full border border-white/40 bg-surface/40" />
               <div className="w-2.5 h-2.5 rounded-full border border-white/40 bg-surface/40" />
               <div className="w-2.5 h-2.5 rounded-full border border-white/40 bg-surface/40" />
-              <span className="ml-3 text-[10px] text-interactive-light/30 tracking-widest uppercase font-mono">
+              <span className="ml-3 text-[10px] text-interactive-light/30 tracking-widest uppercase font-mono truncate">
                 {activeTab ? `${activeTab.name} — tty` : '—  no session'}
               </span>
             </div>
@@ -135,6 +164,8 @@ export default function App() {
             </div>
           </div>
         </div>
+
+        {activeTab && <MobileKeyBar onSend={activeTermData.sendInput} />}
 
         <Footer tabsCount={tabs.length} />
 
