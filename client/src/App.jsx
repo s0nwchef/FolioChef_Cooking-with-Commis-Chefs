@@ -152,7 +152,7 @@ export default function App() {
                 {activeTab ? `${activeTab.name} — tty` : '—  no session'}
               </span>
             </div>
-            <div className="flex-1 terminal-scroll overflow-y-auto relative h-[calc(100%-28px)]">
+            <div className="flex-1 overflow-hidden relative h-[calc(100%-28px)]">
               {tabs.map(tab => (
                 <TerminalPane key={tab.id} tab={tab} isActive={tab.id === activeTabId} onReady={handleTermReady} />
               ))}

@@ -59,6 +59,10 @@ function buildOptions() {
   const saved = loadSettings();
   const themeName = saved?.theme && THEMES[saved.theme] ? saved.theme : 'Spotify Dark';
   return {
+    scrollback: 10000,
+    scrollOnUserInput: true,
+    rightClickSelectsWord: true,
+    macOptionClickForcesSelection: true,
     cursorBlink: true,
     cursorStyle: 'underline',
     fontSize: saved?.fontSize ?? 14,
@@ -78,6 +82,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
   const fitAddonRef = useRef(null);
   const readyCalled = useRef(false);
   const [connState, setConnState] = useState('connecting');
+  const [contextMenu, setContextMenu] = useState(null);
 
   const sendInput = useCallback((data) => {
     const ws = wsRef.current;
@@ -85,6 +90,20 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       ws.send(JSON.stringify({ type: 'input', data }));
     }
   }, []);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const closeMenu = () => setContextMenu(null);
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') closeMenu();
+    };
+    document.addEventListener('pointerdown', closeMenu);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', closeMenu);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [contextMenu]);
 
   useEffect(() => {
     if (!tab || !containerRef.current) return;
@@ -97,6 +116,65 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     fitAddon.fit();
     termRef.current = term;
     fitAddonRef.current = fitAddon;
+
+    const copySelection = () => {
+      const selection = term.getSelection();
+      if (selection && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(selection).catch(() => {});
+      }
+    };
+
+    const pasteClipboard = () => {
+      if (!navigator.clipboard?.readText) return;
+      navigator.clipboard.readText()
+        .then(text => term.paste(text))
+        .catch(() => {});
+    };
+
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true;
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        copySelection();
+        return false;
+      }
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'v') {
+        event.preventDefault();
+        pasteClipboard();
+        return false;
+      }
+      if (event.ctrlKey && event.key.toLowerCase() === 'c' && term.hasSelection()) {
+        event.preventDefault();
+        copySelection();
+        return false;
+      }
+      return true;
+    });
+
+    const linkProviderDisposable = term.registerLinkProvider({
+      provideLinks(bufferLineNumber, callback) {
+        const line = term.buffer.active.getLine(bufferLineNumber - 1)?.translateToString(true);
+        if (!line) {
+          callback([]);
+          return;
+        }
+        const links = [];
+        const pattern = /https?:\/\/[^\s]+/gi;
+        let match;
+        while ((match = pattern.exec(line)) !== null) {
+          const text = match[0].replace(/[),.;!?]+$/, '');
+          links.push({
+            text,
+            range: {
+              start: { x: match.index + 1, y: bufferLineNumber },
+              end: { x: match.index + text.length, y: bufferLineNumber },
+            },
+            activate: () => window.open(text, '_blank', 'noopener,noreferrer'),
+          });
+        }
+        callback(links);
+      },
+    });
 
     if (onReady && !readyCalled.current) {
       readyCalled.current = true;
@@ -198,22 +276,104 @@ export default function TerminalPane({ tab, isActive, onReady }) {
         wsRef.current.close();
         wsRef.current = null;
       }
+      linkProviderDisposable.dispose();
       term.dispose();
       termRef.current = null;
       fitAddonRef.current = null;
     };
   }, [tab?.id, onReady, sendInput]);
 
+  useEffect(() => {
+    if (!isActive) return;
+    const frame = requestAnimationFrame(() => {
+      try {
+        fitAddonRef.current?.fit();
+      } catch { /* ignore resize errors */ }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isActive]);
+
   return (
     <div
-      className="relative w-full h-full"
+      className="relative w-full h-full overflow-hidden"
       style={{ display: isActive ? 'block' : 'none' }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setContextMenu({
+          x: Math.min(event.clientX, window.innerWidth - 180),
+          y: Math.min(event.clientY, window.innerHeight - 176),
+        });
+      }}
     >
-      <div ref={containerRef} className="w-full h-full" />
+      <div ref={containerRef} className="w-full h-full overflow-hidden" />
       {connState === 'reconnecting' && (
         <div className="absolute top-2 right-3 z-10 flex items-center gap-1.5 px-2 py-0.5 rounded-pill bg-surface-container/90 border border-white/10 text-caption uppercase tracking-wider text-interactive-light/80 pointer-events-none">
           <span className="w-1.5 h-1.5 rounded-full bg-accent-orange animate-pulse" />
           Reconnecting…
+        </div>
+      )}
+      {contextMenu && (
+        <div
+          role="menu"
+          className="fixed z-50 w-44 overflow-hidden rounded-card border border-white/10 bg-[#181818] py-1 text-body-sm text-interactive-light shadow-overlay"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              const term = termRef.current;
+              const selection = term?.getSelection();
+              if (selection && navigator.clipboard?.writeText) navigator.clipboard.writeText(selection).catch(() => {});
+              setContextMenu(null);
+              term?.focus();
+            }}
+          >
+            Copy
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              if (navigator.clipboard?.readText) {
+                navigator.clipboard.readText()
+                  .then(text => termRef.current?.paste(text))
+                  .catch(() => {});
+              }
+              setContextMenu(null);
+              termRef.current?.focus();
+            }}
+          >
+            Paste
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              termRef.current?.selectAll();
+              setContextMenu(null);
+              termRef.current?.focus();
+            }}
+          >
+            Select All
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              termRef.current?.clear();
+              setContextMenu(null);
+              termRef.current?.focus();
+            }}
+          >
+            Clear
+          </button>
         </div>
       )}
     </div>
