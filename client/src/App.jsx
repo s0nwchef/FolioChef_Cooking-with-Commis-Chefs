@@ -4,6 +4,8 @@ import TerminalPane from './components/Terminal';
 import MobileKeyBar from './components/MobileKeyBar';
 import NewTabDialog from './components/NewTabDialog';
 import SettingsPanel from './components/SettingsPanel';
+import WorkspacePanel from './components/WorkspacePanel';
+import PromptComposer from './components/PromptComposer';
 import Footer from './components/Footer';
 import useStore from './store';
 
@@ -24,6 +26,8 @@ export default function App() {
   const { tabs, activeTabId, setTabs, setActiveTab, addTab, removeTab } = useStore();
   const [showNewTabDialog, setShowNewTabDialog] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showWorkspace, setShowWorkspace] = useState(false);
+  const [showComposer, setShowComposer] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [termData, setTermData] = useState({});
@@ -65,7 +69,7 @@ export default function App() {
       .catch(() => {});
   };
 
-  const handleCloseTab = async (id) => {
+  const handleCloseTab = useCallback(async (id) => {
     await fetch(`/api/tabs/${id}`, { method: 'DELETE' });
     removeTab(id);
     setTermData(prev => {
@@ -73,7 +77,7 @@ export default function App() {
       delete newData[id];
       return newData;
     });
-  };
+  }, [removeTab]);
 
   const handleRestartProcess = async () => {
     if (!activeTabId) return;
@@ -93,13 +97,52 @@ export default function App() {
     }
   };
 
-  const handleSelectTab = (id) => {
+  const handleSelectTab = useCallback((id) => {
     setActiveTab(id);
     setSidebarOpen(false);
-  };
+  }, [setActiveTab]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (sidebarOpen) setSidebarOpen(false);
+        else if (showSettings) setShowSettings(false);
+        else if (showComposer) setShowComposer(false);
+        return;
+      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 't') {
+        e.preventDefault();
+        setSidebarOpen(false);
+        setShowNewTabDialog(true);
+      } else if (key === 'w') {
+        if (activeTabId) {
+          e.preventDefault();
+          handleCloseTab(activeTabId);
+        }
+      } else if (key === 'e') {
+        e.preventDefault();
+        setShowWorkspace(v => !v);
+      } else if (key === 'p') {
+        e.preventDefault();
+        setShowComposer(v => !v);
+      } else if (/^[1-9]$/.test(key)) {
+        const tab = tabs[Number(key) - 1];
+        if (tab) {
+          e.preventDefault();
+          handleSelectTab(tab.id);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen, showSettings, showComposer, activeTabId, tabs, handleCloseTab, handleSelectTab]);
 
   const activeTab = tabs.find(t => t.id === activeTabId);
   const activeTermData = termData[activeTabId] || { term: null, fitAddon: null, sendInput: null };
+  const toggleCls = (on) =>
+    `${topBarButton} ${on ? 'bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent' : ''}`;
 
   return (
     <>
@@ -150,6 +193,31 @@ export default function App() {
             )}
           </div>
 
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowComposer(v => !v)}
+              aria-label="Toggle prompt composer"
+              aria-pressed={showComposer}
+              title="Prompt Composer (Alt+P)"
+              className={toggleCls(showComposer)}
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {showComposer ? 'edit_note' : 'chat'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowWorkspace(v => !v)}
+              aria-label="Toggle workspace panel"
+              aria-pressed={showWorkspace}
+              title="Workspace (Alt+E)"
+              className={toggleCls(showWorkspace)}
+            >
+              <span className="material-symbols-outlined text-[18px]">folder_open</span>
+            </button>
+          </div>
+
           {activeTab && (
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -187,17 +255,30 @@ export default function App() {
           )}
         </header>
 
-        <div className="flex-1 min-h-0 overflow-hidden relative bg-canvas">
-          {tabs.map(tab => (
-            <TerminalPane key={tab.id} tab={tab} isActive={tab.id === activeTabId} onReady={handleTermReady} />
-          ))}
-          {tabs.length === 0 && (
-            <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center">
-              <p className="text-body text-fg-muted">No active sessions</p>
-              <p className="text-body-sm text-fg-subtle">Create a session from the sidebar to start a terminal.</p>
-            </div>
-          )}
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          <div className="flex-1 min-w-0 overflow-hidden relative bg-canvas">
+            {tabs.map(tab => (
+              <TerminalPane key={tab.id} tab={tab} isActive={tab.id === activeTabId} onReady={handleTermReady} />
+            ))}
+            {tabs.length === 0 && (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center">
+                <p className="text-body text-fg-muted">No active sessions</p>
+                <p className="text-body-sm text-fg-subtle">Create a session from the sidebar to start a terminal.</p>
+              </div>
+            )}
+          </div>
+          <WorkspacePanel
+            open={showWorkspace}
+            cwd={activeTab?.cwd || ''}
+            onClose={() => setShowWorkspace(false)}
+          />
         </div>
+
+        <PromptComposer
+          open={showComposer}
+          onSend={activeTermData.sendInput}
+          onClose={() => setShowComposer(false)}
+        />
 
         {activeTab && <MobileKeyBar onSend={activeTermData.sendInput} />}
 

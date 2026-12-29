@@ -9,6 +9,7 @@
 //! * [`pty_manager`] – `portable-pty` wrapper
 //! * [`session_manager`] – live sessions, ring buffer and output fan-out
 //! * [`routes`] – REST endpoints and optional bearer token middleware
+//! * [`workspace`] – file browsing, git status and host information
 //! * [`ws`] – WebSocket bridge to the pseudo terminal
 
 pub mod config;
@@ -17,6 +18,7 @@ pub mod history_store;
 pub mod pty_manager;
 pub mod routes;
 pub mod session_manager;
+pub mod workspace;
 pub mod ws;
 
 use std::sync::Arc;
@@ -78,6 +80,10 @@ pub fn build_router(state: AppState) -> Router {
             "/history/{id}",
             get(routes::get_history).delete(routes::delete_history),
         )
+        .route("/fs/list", get(workspace::list_directory))
+        .route("/fs/read", get(workspace::read_file))
+        .route("/git/status", get(workspace::git_status))
+        .route("/system/info", get(workspace::system_info))
         .fallback(routes::api_not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),

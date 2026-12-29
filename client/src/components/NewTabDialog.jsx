@@ -5,6 +5,14 @@ const inputCls =
 
 const labelCls = 'text-[13px] text-fg-muted';
 
+const PRESETS = [
+  { name: 'Shell', command: '' },
+  { name: 'omp', command: 'omp' },
+  { name: 'claude', command: 'claude' },
+  { name: 'codex', command: 'codex' },
+  { name: 'opencode', command: 'opencode' },
+];
+
 export default function NewTabDialog({ onConfirm, onCancel }) {
   const [name, setName] = useState('Terminal');
   const [command, setCommand] = useState('');
@@ -59,6 +67,30 @@ export default function NewTabDialog({ onConfirm, onCancel }) {
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-6">
         <h2 className="text-[14px] font-semibold text-fg">New session</h2>
+
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Presets">
+          {PRESETS.map(preset => {
+            const active = name === preset.name && command === preset.command;
+            return (
+              <button
+                key={preset.name}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setName(preset.name);
+                  setCommand(preset.command);
+                }}
+                className={`h-8 px-3 rounded-ui border text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-soft ${
+                  active
+                    ? 'bg-accent-soft border-accent text-accent'
+                    : 'bg-canvas border-line text-fg-muted hover:text-fg hover:bg-surface-hover'
+                }`}
+              >
+                {preset.name}
+              </button>
+            );
+          })}
+        </div>
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="new-tab-name" className={labelCls}>Name</label>

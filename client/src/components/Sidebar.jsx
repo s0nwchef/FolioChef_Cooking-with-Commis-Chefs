@@ -1,5 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useStore from '../store';
+
+const PINNED_KEY = 'pinned-tabs';
+
+function readPinned() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINNED_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function shortCwd(cwd) {
+  const parts = cwd.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 1) return cwd;
+  const tail = parts.slice(-2).join('/');
+  return parts.length > 2 ? `.../${tail}` : tail;
+}
 
 export default function Sidebar({
   tabs,
@@ -14,6 +32,32 @@ export default function Sidebar({
   const { renameTab } = useStore();
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
+  const [query, setQuery] = useState('');
+  const [pinned, setPinned] = useState(readPinned);
+
+  useEffect(() => {
+    try { localStorage.setItem(PINNED_KEY, JSON.stringify(pinned)); } catch { /* ignore */ }
+  }, [pinned]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onCloseMobile?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
+  const togglePin = (id) => {
+    setPinned(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
+
+  const q = query.trim().toLowerCase();
+  const visibleTabs = tabs
+    .filter(tab => !q
+      || (tab.name || '').toLowerCase().includes(q)
+      || (tab.cwd || '').toLowerCase().includes(q))
+    .sort((a, b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)));
 
   const startEdit = (tab) => {
     setEditingId(tab.id);
@@ -53,9 +97,32 @@ export default function Sidebar({
         )}
       </div>
 
+      <div className="px-2 pt-2 shrink-0">
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            className="material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 text-[16px] leading-none text-fg-subtle pointer-events-none"
+          >
+            search
+          </span>
+          <input
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Search sessions"
+            aria-label="Search sessions"
+            className="w-full h-8 pl-7 pr-2 bg-canvas border border-line focus:border-accent rounded-ui text-[13px] text-fg placeholder:text-fg-subtle outline-none focus:ring-2 focus:ring-accent-soft transition-colors"
+          />
+        </div>
+      </div>
+
       <div className="flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
-        {tabs.map(tab => {
+        {visibleTabs.length === 0 && (
+          <p className="px-2.5 py-3 text-[13px] text-fg-subtle">No matching sessions</p>
+        )}
+        {visibleTabs.map(tab => {
           const isActive = tab.id === activeTabId;
+          const isPinned = pinned.includes(tab.id);
           return (
             <div
               key={tab.id}
@@ -80,27 +147,57 @@ export default function Sidebar({
                 terminal
               </span>
 
-              {editingId === tab.id ? (
-                <input
-                  autoFocus
-                  value={editName}
-                  onChange={e => setEditName(e.target.value)}
-                  onBlur={() => commitEdit(tab.id)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') commitEdit(tab.id);
-                    if (e.key === 'Escape') setEditingId(null);
-                  }}
-                  onClick={e => e.stopPropagation()}
-                  className="w-full min-w-0 bg-transparent border-b border-accent text-fg text-[14px] outline-none p-0"
-                />
-              ) : (
+              <div className="flex-1 min-w-0">
+                {editingId === tab.id ? (
+                  <input
+                    autoFocus
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                    onBlur={() => commitEdit(tab.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') commitEdit(tab.id);
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setEditingId(null);
+                      }
+                    }}
+                    onClick={e => e.stopPropagation()}
+                    className="w-full min-w-0 bg-transparent border-b border-accent text-fg text-[14px] outline-none p-0"
+                  />
+                ) : (
+                  <span
+                    onDoubleClick={() => startEdit(tab)}
+                    className="block truncate"
+                  >
+                    {tab.name}
+                  </span>
+                )}
+                {tab.cwd && (
+                  <span className="block text-[11px] text-fg-subtle truncate" title={tab.cwd}>
+                    {shortCwd(tab.cwd)}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                aria-label={isPinned ? `Unpin ${tab.name}` : `Pin ${tab.name}`}
+                aria-pressed={isPinned}
+                title={isPinned ? 'Unpin' : 'Pin'}
+                onClick={e => { e.stopPropagation(); togglePin(tab.id); }}
+                className={`flex items-center justify-center w-6 h-6 rounded-ui hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-soft transition-opacity shrink-0 ${
+                  isPinned
+                    ? 'text-accent opacity-100'
+                    : 'text-fg-muted opacity-60 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 focus-visible:opacity-100'
+                }`}
+              >
                 <span
-                  onDoubleClick={() => startEdit(tab)}
-                  className="truncate flex-1"
+                  className="material-symbols-outlined text-[16px] leading-none"
+                  style={{ fontVariationSettings: isPinned ? "'FILL' 1" : "'FILL' 0" }}
                 >
-                  {tab.name}
+                  push_pin
                 </span>
-              )}
+              </button>
 
               <button
                 type="button"
