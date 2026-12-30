@@ -186,10 +186,23 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       const lineHeight = term.options.lineHeight ?? 1.6;
       return fontSize * lineHeight || 20;
     };
-    const canScrollHistory = () => term.buffer.active.type !== 'alternate';
+    const getTouchCell = (clientX, clientY) => {
+      const screenEl = container.querySelector('.xterm-screen') || container;
+      const rect = screenEl.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        return {
+          col: Math.max(1, Math.ceil(term.cols / 2)),
+          row: Math.max(1, Math.ceil(term.rows / 2)),
+        };
+      }
+      const col = Math.min(Math.max(Math.ceil(((clientX - rect.left) / rect.width) * term.cols), 1), term.cols);
+      const row = Math.min(Math.max(Math.ceil(((clientY - rect.top) / rect.height) * term.rows), 1), term.rows);
+      return { col, row };
+    };
 
     let touchActive = false;
     let touchStartY = 0;
+    let touchLastX = 0;
     let touchLastY = 0;
     let touchLastTime = 0;
     let touchVelocity = 0;
@@ -210,7 +223,21 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       if (Math.abs(touchAccumulatedPx) < lineHeightPx) return { attempted: false, moved: false };
       const lines = Math.trunc(touchAccumulatedPx / lineHeightPx);
       touchAccumulatedPx -= lines * lineHeightPx;
-      if (!lines || !canScrollHistory()) return { attempted: false, moved: false };
+      if (!lines) return { attempted: false, moved: false };
+      if (term.buffer.active.type === 'alternate') {
+        const count = Math.min(Math.abs(lines), 5);
+        if (term.modes.mouseTrackingMode !== 'none') {
+          const button = lines < 0 ? 64 : 65;
+          const { col, row } = getTouchCell(touchLastX, touchLastY);
+          sendInput(`\x1b[<${button};${col};${row}M`.repeat(count));
+        } else {
+          const seq = lines < 0
+            ? (term.modes.applicationCursorKeysMode ? '\x1bOA' : '\x1b[A')
+            : (term.modes.applicationCursorKeysMode ? '\x1bOB' : '\x1b[B');
+          sendInput(seq.repeat(count));
+        }
+        return { attempted: true, moved: true };
+      }
       const before = term.buffer.active.viewportY;
       term.scrollLines(lines);
       return { attempted: true, moved: term.buffer.active.viewportY !== before };
@@ -225,6 +252,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       cancelMomentum();
       touchActive = true;
       touchStartY = event.touches[0].clientY;
+      touchLastX = event.touches[0].clientX;
       touchLastY = touchStartY;
       touchLastTime = performance.now();
       touchVelocity = 0;
@@ -239,6 +267,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
         touchDragging = false;
         return;
       }
+      const currentX = event.touches[0].clientX;
       const currentY = event.touches[0].clientY;
       const now = performance.now();
       const deltaY = touchLastY - currentY;
@@ -246,9 +275,10 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       if (Math.abs(touchStartY - currentY) > 4) touchDragging = true;
       event.preventDefault();
       touchVelocity = touchVelocity * 0.7 + (deltaY / dt) * 0.3;
-      scrollByPixels(deltaY);
+      touchLastX = currentX;
       touchLastY = currentY;
       touchLastTime = now;
+      if (deltaY) scrollByPixels(deltaY);
     };
 
     const handleTouchEnd = (event) => {
@@ -259,7 +289,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       touchActive = false;
       touchDragging = false;
       if (!wasDragging || event.touches.length > 0) return;
-      if (Math.abs(releaseVelocity) < 0.12 || !canScrollHistory()) return;
+      if (Math.abs(releaseVelocity) < 0.12) return;
       let velocity = releaseVelocity;
       let lastFrameTime = performance.now();
       const momentumStart = lastFrameTime;
