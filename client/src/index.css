@@ -105,6 +105,16 @@
   .xterm {
     height: 100%;
   }
+
+  .terminal-container {
+    touch-action: none;
+  }
+}
+
+.xterm,
+.xterm-viewport,
+.xterm-screen {
+  overscroll-behavior: none;
 }
 
 @layer utilities {

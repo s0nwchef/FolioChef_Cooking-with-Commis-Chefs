@@ -17,13 +17,48 @@ function getThemeBackground(saved) {
   return THEMES[themeName].background;
 }
 
+function copyTextToClipboard(text) {
+  if (!text) return Promise.resolve(false);
+
+  const fallbackCopy = () => {
+    const previousActive = document.activeElement;
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '0';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    let copied;
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    document.body.removeChild(textarea);
+    if (previousActive instanceof HTMLElement && previousActive.isConnected) {
+      previousActive.focus({ preventScroll: true });
+    }
+    return copied;
+  };
+
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true, () => fallbackCopy());
+  }
+  return Promise.resolve(fallbackCopy());
+}
+
 function buildOptions() {
   const saved = loadSettings();
   const themeName = saved?.theme === 'Custom' ? DEFAULT_THEME_NAME : resolveThemeName(saved?.theme);
   return {
     scrollback: 10000,
     scrollOnUserInput: true,
-    rightClickSelectsWord: true,
+    rightClickSelectsWord: false,
     macOptionClickForcesSelection: true,
     cursorBlink: true,
     cursorStyle: 'underline',
@@ -81,9 +116,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
 
     const copySelection = () => {
       const selection = term.getSelection();
-      if (selection && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(selection).catch(() => {});
-      }
+      if (selection) copyTextToClipboard(selection);
     };
 
     const pasteClipboard = () => {
@@ -95,17 +128,23 @@ export default function TerminalPane({ tab, isActive, onReady }) {
 
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true;
-      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c') {
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey && event.shiftKey && key === 'c') {
         event.preventDefault();
         copySelection();
         return false;
       }
-      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'v') {
+      if (event.ctrlKey && event.shiftKey && key === 'v') {
         event.preventDefault();
         pasteClipboard();
         return false;
       }
-      if (event.ctrlKey && event.key.toLowerCase() === 'c' && term.hasSelection()) {
+      if (event.metaKey && !event.ctrlKey && !event.altKey && key === 'c' && term.hasSelection()) {
+        event.preventDefault();
+        copySelection();
+        return false;
+      }
+      if (event.ctrlKey && key === 'c' && term.hasSelection()) {
         event.preventDefault();
         copySelection();
         return false;
@@ -137,6 +176,114 @@ export default function TerminalPane({ tab, isActive, onReady }) {
         callback(links);
       },
     });
+
+    const container = containerRef.current;
+    const getLineHeightPx = () => {
+      const row = container.querySelector('.xterm-rows > div');
+      const measured = row?.getBoundingClientRect?.().height;
+      if (measured && measured > 0) return measured;
+      const fontSize = term.options.fontSize ?? 14;
+      const lineHeight = term.options.lineHeight ?? 1.6;
+      return fontSize * lineHeight || 20;
+    };
+    const canScrollHistory = () => term.buffer.active.type !== 'alternate';
+
+    let touchActive = false;
+    let touchStartY = 0;
+    let touchLastY = 0;
+    let touchLastTime = 0;
+    let touchVelocity = 0;
+    let touchAccumulatedPx = 0;
+    let touchDragging = false;
+    let momentumFrame = null;
+
+    const cancelMomentum = () => {
+      if (momentumFrame !== null) {
+        cancelAnimationFrame(momentumFrame);
+        momentumFrame = null;
+      }
+    };
+
+    const scrollByPixels = (px) => {
+      const lineHeightPx = getLineHeightPx();
+      touchAccumulatedPx += px;
+      if (Math.abs(touchAccumulatedPx) < lineHeightPx) return { attempted: false, moved: false };
+      const lines = Math.trunc(touchAccumulatedPx / lineHeightPx);
+      touchAccumulatedPx -= lines * lineHeightPx;
+      if (!lines || !canScrollHistory()) return { attempted: false, moved: false };
+      const before = term.buffer.active.viewportY;
+      term.scrollLines(lines);
+      return { attempted: true, moved: term.buffer.active.viewportY !== before };
+    };
+
+    const handleTouchStart = (event) => {
+      if (event.touches.length !== 1) {
+        touchActive = false;
+        touchDragging = false;
+        return;
+      }
+      cancelMomentum();
+      touchActive = true;
+      touchStartY = event.touches[0].clientY;
+      touchLastY = touchStartY;
+      touchLastTime = performance.now();
+      touchVelocity = 0;
+      touchAccumulatedPx = 0;
+      touchDragging = false;
+    };
+
+    const handleTouchMove = (event) => {
+      if (!touchActive) return;
+      if (event.touches.length !== 1) {
+        touchActive = false;
+        touchDragging = false;
+        return;
+      }
+      const currentY = event.touches[0].clientY;
+      const now = performance.now();
+      const deltaY = touchLastY - currentY;
+      const dt = Math.max(now - touchLastTime, 1);
+      if (Math.abs(touchStartY - currentY) > 4) touchDragging = true;
+      event.preventDefault();
+      touchVelocity = touchVelocity * 0.7 + (deltaY / dt) * 0.3;
+      scrollByPixels(deltaY);
+      touchLastY = currentY;
+      touchLastTime = now;
+    };
+
+    const handleTouchEnd = (event) => {
+      if (!touchActive) return;
+      const wasDragging = touchDragging;
+      const pausedBeforeRelease = performance.now() - touchLastTime > 100;
+      const releaseVelocity = pausedBeforeRelease ? 0 : touchVelocity;
+      touchActive = false;
+      touchDragging = false;
+      if (!wasDragging || event.touches.length > 0) return;
+      if (Math.abs(releaseVelocity) < 0.12 || !canScrollHistory()) return;
+      let velocity = releaseVelocity;
+      let lastFrameTime = performance.now();
+      const momentumStart = lastFrameTime;
+      const step = (now) => {
+        momentumFrame = null;
+        const rawDt = Math.max(now - lastFrameTime, 1);
+        const dt = Math.min(rawDt, 48);
+        lastFrameTime = now;
+        const elapsed = now - momentumStart;
+        const { attempted, moved } = scrollByPixels(velocity * dt);
+        velocity *= Math.exp(-rawDt / 180);
+        if (elapsed > 1200 || Math.abs(velocity) < 0.12 || (attempted && !moved)) {
+          touchAccumulatedPx = 0;
+          return;
+        }
+        momentumFrame = requestAnimationFrame(step);
+      };
+      momentumFrame = requestAnimationFrame(step);
+    };
+
+    container.addEventListener('touchstart', handleTouchStart, { passive: false });
+    container.addEventListener('touchmove', handleTouchMove, { passive: false });
+    container.addEventListener('touchend', handleTouchEnd, { passive: false });
+    container.addEventListener('touchcancel', handleTouchEnd, { passive: false });
 
     if (onReady && !readyCalled.current) {
       readyCalled.current = true;
@@ -232,6 +379,11 @@ export default function TerminalPane({ tab, isActive, onReady }) {
 
     return () => {
       disposed = true;
+      cancelMomentum();
+      container.removeEventListener('touchstart', handleTouchStart);
+      container.removeEventListener('touchmove', handleTouchMove);
+      container.removeEventListener('touchend', handleTouchEnd);
+      container.removeEventListener('touchcancel', handleTouchEnd);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       resizeObserver.disconnect();
       if (wsRef.current) {
@@ -264,10 +416,11 @@ export default function TerminalPane({ tab, isActive, onReady }) {
         setContextMenu({
           x: Math.min(event.clientX, window.innerWidth - 180),
           y: Math.min(event.clientY, window.innerHeight - 176),
+          selection: termRef.current?.getSelection() || '',
         });
       }}
     >
-      <div ref={containerRef} className="w-full h-full overflow-hidden" />
+      <div ref={containerRef} className="terminal-container w-full h-full overflow-hidden" />
       {connState === 'reconnecting' && (
         <div className="absolute top-2 right-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-ui bg-surface-elevated/95 border border-line text-[12px] text-fg-muted pointer-events-none">
           <span className="w-1.5 h-1.5 rounded-full bg-danger animate-pulse" />
@@ -285,11 +438,14 @@ export default function TerminalPane({ tab, isActive, onReady }) {
           <button
             type="button"
             role="menuitem"
-            className="block w-full px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
+            aria-disabled={!contextMenu.selection}
+            className={`block w-full px-3 py-2 text-left transition-colors duration-150 ${
+              contextMenu.selection ? 'hover:bg-surface-hover' : 'cursor-default text-fg-subtle'
+            }`}
             onClick={() => {
               const term = termRef.current;
-              const selection = term?.getSelection();
-              if (selection && navigator.clipboard?.writeText) navigator.clipboard.writeText(selection).catch(() => {});
+              const selection = term?.getSelection() || contextMenu.selection || '';
+              if (selection) copyTextToClipboard(selection);
               setContextMenu(null);
               term?.focus();
             }}
