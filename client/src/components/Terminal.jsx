@@ -140,6 +140,7 @@ function TerminalPane({ tab, isActive, onReady }) {
 
     let disposed = false;
     let uploadErrorTimer = null;
+    let pasteHintTimer = null;
 
     const copySelection = () => {
       const selection = term.getSelection();
@@ -170,7 +171,17 @@ function TerminalPane({ tab, isActive, onReady }) {
     };
 
     const pasteClipboard = async () => {
-      if (window.isSecureContext && navigator.clipboard?.read) {
+      const canReadClipboard = window.isSecureContext && (navigator.clipboard?.read || navigator.clipboard?.readText);
+      if (!canReadClipboard) {
+        if (pasteHintTimer) clearTimeout(pasteHintTimer);
+        setPasteStatus({ kind: 'hint', text: 'Use Ctrl+V to paste on HTTP' });
+        pasteHintTimer = setTimeout(() => {
+          pasteHintTimer = null;
+          setPasteStatus(null);
+        }, 2500);
+        return;
+      }
+      if (navigator.clipboard?.read) {
         try {
           const items = await navigator.clipboard.read();
           for (const item of items) {
@@ -192,37 +203,45 @@ function TerminalPane({ tab, isActive, onReady }) {
     pasteClipboardRef.current = pasteClipboard;
 
     term.attachCustomKeyEventHandler((event) => {
-      if (event.type !== 'keydown') return true;
       const key = event.key.toLowerCase();
+      const isPasteKey = (event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyV' || key === 'v');
+      if (isPasteKey) return false;
+      if (event.type !== 'keydown') return true;
+      const isCopyKey = event.code === 'KeyC' || key === 'c';
       const hasSelection = term.hasSelection();
-      if (event.ctrlKey && event.shiftKey && key === 'c') {
+      if (event.ctrlKey && event.shiftKey && isCopyKey) {
         event.preventDefault();
         copySelection();
         return false;
       }
-      if (event.ctrlKey && event.shiftKey && key === 'v') {
-        return false;
-      }
-      if (event.metaKey && !event.ctrlKey && !event.altKey && key === 'c' && hasSelection) {
+      if (event.metaKey && !event.ctrlKey && !event.altKey && isCopyKey && hasSelection) {
         event.preventDefault();
         copySelection();
         return false;
       }
-      if (event.ctrlKey && !event.altKey && key === 'c' && hasSelection) {
+      if (event.ctrlKey && !event.altKey && isCopyKey && hasSelection) {
         event.preventDefault();
         copySelection();
-        return false;
-      }
-      if (event.ctrlKey && !event.altKey && key === 'v') {
-        return false;
-      }
-      if (event.metaKey && !event.ctrlKey && !event.altKey && key === 'v') {
         return false;
       }
       return true;
     });
 
     const handlePaste = (event) => {
+      if (disposed) return;
+      const container = containerRef.current;
+      if (!container || container.offsetParent === null) return;
+      const parent = container.parentElement;
+      if (parent && window.getComputedStyle(parent).display === 'none') return;
+      const target = event.target;
+      const isXtermHelper = target instanceof HTMLElement && target.classList.contains('xterm-helper-textarea');
+      if (!isXtermHelper && target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+      const targetInContainer = target instanceof Node && container.contains(target);
+      if (!targetInContainer && !container.contains(document.activeElement)) return;
+
       const clipboard = event.clipboardData;
       if (!clipboard) return;
       let imageFile = null;
@@ -282,7 +301,7 @@ function TerminalPane({ tab, isActive, onReady }) {
     });
 
     const container = containerRef.current;
-    container.addEventListener('paste', handlePaste, true);
+    window.addEventListener('paste', handlePaste, true);
     const getLineHeightPx = () => {
       const row = container.querySelector('.xterm-rows > div');
       const measured = row?.getBoundingClientRect?.().height;
@@ -528,7 +547,11 @@ function TerminalPane({ tab, isActive, onReady }) {
         clearTimeout(uploadErrorTimer);
         uploadErrorTimer = null;
       }
-      container.removeEventListener('paste', handlePaste, true);
+      if (pasteHintTimer) {
+        clearTimeout(pasteHintTimer);
+        pasteHintTimer = null;
+      }
+      window.removeEventListener('paste', handlePaste, true);
       pasteClipboardRef.current = null;
       container.removeEventListener('touchstart', handleTouchStart);
       container.removeEventListener('touchmove', handleTouchMove);
