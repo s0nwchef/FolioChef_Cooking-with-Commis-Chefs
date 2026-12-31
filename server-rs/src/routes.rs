@@ -3,8 +3,9 @@
 //! The routes mirror the legacy Express router one to one so the existing
 //! React client keeps working without a single change.
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderValue, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -34,6 +35,104 @@ pub struct TabPayload {
 pub struct OkResponse {
     /// Always `true` for a successful request.
     pub ok: bool,
+}
+
+/// Response body of `POST /api/paste-image`.
+#[derive(Debug, serde::Serialize)]
+pub struct PasteImageResponse {
+    /// Absolute path of the stored image.
+    pub path: String,
+    /// Number of stored bytes.
+    pub size: usize,
+    /// Normalized MIME type of the stored image.
+    pub mime: String,
+}
+
+/// Failure of `POST /api/paste-image`.
+#[derive(Debug)]
+pub enum PasteImageError {
+    /// The request body is empty.
+    BadRequest(&'static str),
+    /// The `Content-Type` is missing or not an allowed image type.
+    UnsupportedMediaType(&'static str),
+    /// Filesystem failure.
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for PasteImageError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl IntoResponse for PasteImageError {
+    fn into_response(self) -> Response {
+        let (status, error) = match self {
+            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message.to_string()),
+            Self::UnsupportedMediaType(message) => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, message.to_string())
+            }
+            Self::Io(err) => {
+                tracing::error!(error = %err, "paste-image failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, format!("io error: {err}"))
+            }
+        };
+
+        (status, Json(crate::error::ErrorBody { error })).into_response()
+    }
+}
+
+/// `POST /api/paste-image` – stores a pasted image under `<data_dir>/uploads`.
+pub async fn paste_image(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<PasteImageResponse>, PasteImageError> {
+    if body.is_empty() {
+        return Err(PasteImageError::BadRequest(
+            "request body must not be empty",
+        ));
+    }
+
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
+
+    let ext = match mime.as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => {
+            return Err(PasteImageError::UnsupportedMediaType(
+                "unsupported Content-Type: expected image/png, image/jpeg, image/webp or image/gif",
+            ))
+        }
+    };
+
+    let uploads = state.config.data_dir.join("uploads");
+    tokio::fs::create_dir_all(&uploads).await?;
+
+    // The filename is generated server side; no client input reaches the path.
+    let dest = uploads.join(format!("paste-{}.{}", Uuid::new_v4(), ext));
+    tokio::fs::write(&dest, &body).await?;
+
+    let path = std::fs::canonicalize(&dest).unwrap_or(dest);
+
+    Ok(Json(PasteImageResponse {
+        path: path.to_string_lossy().into_owned(),
+        size: body.len(),
+        mime,
+    }))
 }
 
 /// `GET /api/tabs` – lists every known tab.
@@ -740,5 +839,87 @@ mod tests {
         assert!(constant_time_eq(b"token", b"token"));
         assert!(!constant_time_eq(b"token", b"toke"));
         assert!(!constant_time_eq(b"token", b"tokes"));
+    }
+
+    #[tokio::test]
+    async fn paste_image_stores_png_under_uploads() {
+        let dir = TempDir::new().expect("temp dir");
+        let (app, state) = test_app(&dir, None).await;
+        let payload = b"\x89PNG\r\n\x1a\nfake-png-bytes";
+
+        let response = call(
+            &app,
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/paste-image")
+                .header(header::CONTENT_TYPE, "image/png; charset=binary")
+                .body(Body::from(payload.as_slice()))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value =
+            serde_json::from_str(&body_text(response).await).expect("body should be json");
+        assert_eq!(json["size"], payload.len());
+        assert_eq!(json["mime"], "image/png");
+
+        let path = std::path::PathBuf::from(json["path"].as_str().expect("path should be a string"));
+        let uploads = std::fs::canonicalize(state.config.data_dir.join("uploads"))
+            .expect("uploads dir should exist");
+        assert_eq!(path.parent(), Some(uploads.as_path()));
+        let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        assert!(file_name.starts_with("paste-") && file_name.ends_with(".png"));
+        assert_eq!(std::fs::read(&path).expect("stored file should be readable"), payload);
+    }
+
+    #[tokio::test]
+    async fn paste_image_rejects_an_empty_body() {
+        let dir = TempDir::new().expect("temp dir");
+        let (app, _state) = test_app(&dir, None).await;
+
+        let response = call(
+            &app,
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/paste-image")
+                .header(header::CONTENT_TYPE, "image/png")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn paste_image_rejects_unsupported_content_types() {
+        let dir = TempDir::new().expect("temp dir");
+        let (app, state) = test_app(&dir, None).await;
+
+        let response = call(
+            &app,
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/paste-image")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .body(Body::from("hello"))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+        let missing = call(
+            &app,
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/paste-image")
+                .body(Body::from("hello"))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+        assert!(!state.config.data_dir.join("uploads").exists());
     }
 }

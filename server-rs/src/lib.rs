@@ -23,6 +23,7 @@ pub mod ws;
 
 use std::sync::Arc;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{any, get, patch, post};
 use axum::{middleware, Router};
 use tower_http::services::ServeDir;
@@ -76,6 +77,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(routes::patch_tab).delete(routes::delete_tab),
         )
         .route("/tabs/{id}/restart", post(routes::restart_tab))
+        .route(
+            "/paste-image",
+            post(routes::paste_image).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+        )
         .route(
             "/history/{id}",
             get(routes::get_history).delete(routes::delete_history),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { THEMES, STORAGE_KEY, FONT_OPTIONS, DEFAULT_THEME_NAME, resolveThemeName } from '../themes';
@@ -52,6 +52,28 @@ function copyTextToClipboard(text) {
   return Promise.resolve(fallbackCopy());
 }
 
+function formatPastePath(path) {
+  if (!path) return '';
+  const quoted = /\s/.test(path) ? `"${path}"` : path;
+  return `${quoted} `;
+}
+
+async function uploadPastedImage(blob) {
+  const res = await fetch('/api/paste-image', {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type || 'image/png' },
+    body: blob,
+  });
+  if (!res.ok) {
+    throw new Error(`Image upload failed (${res.status})`);
+  }
+  const data = await res.json();
+  if (!data?.path) {
+    throw new Error('Image upload failed');
+  }
+  return formatPastePath(data.path);
+}
+
 function buildOptions() {
   const saved = loadSettings();
   const themeName = saved?.theme === 'Custom' ? DEFAULT_THEME_NAME : resolveThemeName(saved?.theme);
@@ -72,14 +94,16 @@ function buildOptions() {
   };
 }
 
-export default function TerminalPane({ tab, isActive, onReady }) {
+function TerminalPane({ tab, isActive, onReady }) {
   const containerRef = useRef(null);
   const wsRef = useRef(null);
   const termRef = useRef(null);
   const fitAddonRef = useRef(null);
   const readyCalled = useRef(false);
+  const pasteClipboardRef = useRef(null);
   const [connState, setConnState] = useState('connecting');
   const [contextMenu, setContextMenu] = useState(null);
+  const [pasteStatus, setPasteStatus] = useState(null);
 
   const sendInput = useCallback((data) => {
     const ws = wsRef.current;
@@ -114,43 +138,123 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     termRef.current = term;
     fitAddonRef.current = fitAddon;
 
+    let disposed = false;
+    let uploadErrorTimer = null;
+
     const copySelection = () => {
       const selection = term.getSelection();
       if (selection) copyTextToClipboard(selection);
     };
 
-    const pasteClipboard = () => {
-      if (!navigator.clipboard?.readText) return;
-      navigator.clipboard.readText()
-        .then(text => term.paste(text))
-        .catch(() => {});
+    const uploadImageAndPaste = (blob) => {
+      if (uploadErrorTimer) {
+        clearTimeout(uploadErrorTimer);
+        uploadErrorTimer = null;
+      }
+      setPasteStatus({ kind: 'uploading', text: 'Uploading image…' });
+      uploadPastedImage(blob)
+        .then((formattedPath) => {
+          if (disposed) return;
+          setPasteStatus(null);
+          term.paste(formattedPath);
+          term.focus();
+        })
+        .catch(() => {
+          if (disposed) return;
+          setPasteStatus({ kind: 'error', text: 'Image upload failed' });
+          uploadErrorTimer = setTimeout(() => {
+            uploadErrorTimer = null;
+            setPasteStatus(null);
+          }, 3000);
+        });
     };
+
+    const pasteClipboard = async () => {
+      if (window.isSecureContext && navigator.clipboard?.read) {
+        try {
+          const items = await navigator.clipboard.read();
+          for (const item of items) {
+            const imageType = item.types.find(t => t.startsWith('image/'));
+            if (imageType) {
+              const blob = await item.getType(imageType);
+              uploadImageAndPaste(blob);
+              return;
+            }
+          }
+        } catch { /* permission denied or unsupported */ }
+      }
+      if (!navigator.clipboard?.readText) return;
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) term.paste(text);
+      } catch { /* ignore permission errors */ }
+    };
+    pasteClipboardRef.current = pasteClipboard;
 
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true;
       const key = event.key.toLowerCase();
+      const hasSelection = term.hasSelection();
       if (event.ctrlKey && event.shiftKey && key === 'c') {
         event.preventDefault();
         copySelection();
         return false;
       }
       if (event.ctrlKey && event.shiftKey && key === 'v') {
-        event.preventDefault();
-        pasteClipboard();
         return false;
       }
-      if (event.metaKey && !event.ctrlKey && !event.altKey && key === 'c' && term.hasSelection()) {
+      if (event.metaKey && !event.ctrlKey && !event.altKey && key === 'c' && hasSelection) {
         event.preventDefault();
         copySelection();
         return false;
       }
-      if (event.ctrlKey && key === 'c' && term.hasSelection()) {
+      if (event.ctrlKey && !event.altKey && key === 'c' && hasSelection) {
         event.preventDefault();
         copySelection();
+        return false;
+      }
+      if (event.ctrlKey && !event.altKey && key === 'v') {
+        return false;
+      }
+      if (event.metaKey && !event.ctrlKey && !event.altKey && key === 'v') {
         return false;
       }
       return true;
     });
+
+    const handlePaste = (event) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      let imageFile = null;
+      if (clipboard.items) {
+        for (const item of clipboard.items) {
+          if (item.kind === 'file' && item.type.startsWith('image/')) {
+            imageFile = item.getAsFile();
+            if (imageFile) break;
+          }
+        }
+      }
+      if (!imageFile && clipboard.files) {
+        for (const file of clipboard.files) {
+          if (file.type.startsWith('image/')) {
+            imageFile = file;
+            break;
+          }
+        }
+      }
+      if (imageFile) {
+        event.preventDefault();
+        event.stopPropagation();
+        uploadImageAndPaste(imageFile);
+        return;
+      }
+      const text = clipboard.getData('text/plain');
+      if (text) {
+        event.preventDefault();
+        event.stopPropagation();
+        term.paste(text);
+      }
+    };
 
     const linkProviderDisposable = term.registerLinkProvider({
       provideLinks(bufferLineNumber, callback) {
@@ -178,6 +282,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     });
 
     const container = containerRef.current;
+    container.addEventListener('paste', handlePaste, true);
     const getLineHeightPx = () => {
       const row = container.querySelector('.xterm-rows > div');
       const measured = row?.getBoundingClientRect?.().height;
@@ -320,7 +425,6 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       onReady(tab.id, term, fitAddon, sendInput);
     }
 
-    let disposed = false;
     let reconnectTimer = null;
     let attempt = 0;
 
@@ -394,15 +498,21 @@ export default function TerminalPane({ tab, isActive, onReady }) {
       }
     });
 
+    let resizeFrame = null;
     const resizeObserver = new ResizeObserver(() => {
-      try {
-        fitAddon.fit();
-        const { cols, rows } = term;
-        const ws = wsRef.current;
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'resize', cols, rows }));
-        }
-      } catch { /* ignore resize errors */ }
+      if (resizeFrame !== null) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = null;
+        if (disposed) return;
+        try {
+          fitAddon.fit();
+          const { cols, rows } = term;
+          const ws = wsRef.current;
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'resize', cols, rows }));
+          }
+        } catch { /* ignore resize errors */ }
+      });
     });
 
     resizeObserver.observe(containerRef.current);
@@ -410,6 +520,16 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     return () => {
       disposed = true;
       cancelMomentum();
+      if (resizeFrame !== null) {
+        cancelAnimationFrame(resizeFrame);
+        resizeFrame = null;
+      }
+      if (uploadErrorTimer) {
+        clearTimeout(uploadErrorTimer);
+        uploadErrorTimer = null;
+      }
+      container.removeEventListener('paste', handlePaste, true);
+      pasteClipboardRef.current = null;
       container.removeEventListener('touchstart', handleTouchStart);
       container.removeEventListener('touchmove', handleTouchMove);
       container.removeEventListener('touchend', handleTouchEnd);
@@ -457,6 +577,16 @@ export default function TerminalPane({ tab, isActive, onReady }) {
           Reconnecting…
         </div>
       )}
+      {pasteStatus && (
+        <div
+          className={`absolute top-2 left-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-ui bg-surface-elevated/95 border text-[12px] pointer-events-none ${
+            pasteStatus.kind === 'error' ? 'border-danger text-danger' : 'border-line text-fg-muted'
+          }`}
+        >
+          {pasteStatus.kind === 'uploading' && <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />}
+          {pasteStatus.text}
+        </div>
+      )}
       {contextMenu && (
         <div
           role="menu"
@@ -487,11 +617,7 @@ export default function TerminalPane({ tab, isActive, onReady }) {
             role="menuitem"
             className="block w-full px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
             onClick={() => {
-              if (navigator.clipboard?.readText) {
-                navigator.clipboard.readText()
-                  .then(text => termRef.current?.paste(text))
-                  .catch(() => {});
-              }
+              pasteClipboardRef.current?.();
               setContextMenu(null);
               termRef.current?.focus();
             }}
@@ -527,3 +653,5 @@ export default function TerminalPane({ tab, isActive, onReady }) {
     </div>
   );
 }
+
+export default memo(TerminalPane);
